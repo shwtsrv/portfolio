@@ -911,7 +911,13 @@ function hero() {
   onFrame((dt, now) => {
     const travel = section.offsetHeight - h, progress = travel > 0 ? clamp(scroll.y / travel, 0, 1) : 0;
     background.hero = scroll.y <= travel;
+    const over = tallEnough.matches;
+    section.classList.toggle("is-clear", over && progress > 0.25);
+    section.classList.toggle("is-through", over && progress > 0.6);
+    section.classList.toggle("is-past", over && progress >= 1);
+    if (over && scroll.y <= travel && ["home", "about"].includes(background.mood)) background.mood = progress < 0.6 ? "home" : "about";
     if (scroll.y > travel + h) { root.classList.remove("on-paper"); return; }
+    if (over && progress >= 1) { root.classList.remove("on-paper"); return; }
 
     const rest = Math.exp(-dt * 1.15);
     for (let i = 0; i < warmth.length; i++) warmth[i] *= rest;
@@ -930,7 +936,7 @@ function hero() {
       else if (wave.r > Math.hypot(w, h) * 0.45) stage.style.setProperty("--ink", HEAT[(tone + 1) % HEAT.length].ink);
     }
 
-    const cool = soft(0.08, 0.5, progress), dark = soft(0.55, 0.97, progress);
+    const cool = soft(0.08, 0.5, progress), dark = soft(0.58, 0.98, progress);
     const cooled = (rgb) => mix(mix(rgb, HEAT[1].rgb, cool), [black, black, black, black, black], dark);
     foot.style.opacity = 1 - soft(0.02, 0.2, progress);
     foot.style.visibility = progress > 0.2 ? "hidden" : "";
@@ -1398,21 +1404,29 @@ function about() {
 
   gsap.matchMedia().add("(min-height: 520px)", () => {
     measure();
-    let p = -1;
+    const hot = $("#home").classList.contains("is-hot"), LEAD = hot ? 0.8 : 0, land = section.dataset.land;
+    section.dataset.land = Number(land) + LEAD;
+    const time = $("#aboutTime");
+    let p = null, lensOn = false;
     const run = (dt, now) => {
       background.about = false;
       if (!section.classList.contains("is-live")) return;
-      const box = section.getBoundingClientRect(), goal = clamp(-box.top / (box.height - innerHeight), 0, 1);
+      const box = section.getBoundingClientRect(), lead = stage.offsetHeight * LEAD, range = box.height - innerHeight - lead;
+      const early = lead / range, goal = clamp((-box.top - lead) / range, -early, 1);
+      stage.style.visibility = hot && box.top > 0 ? "hidden" : "";
+      if (hot && box.top > 0) { p = goal; return; }
       background.about = box.top < 2 && box.bottom > innerHeight;
-      p = p < 0 ? goal : lerp(p, goal, ease(0.14, dt));
+      p = p === null ? goal : lerp(p, goal, ease(0.14, dt));
       if (Math.abs(goal - p) < 0.0002) p = goal;
-      const shot = shots();
-      look(p < 0.5 ? between(shot.rain, shot.room, smooth(part(p, 0.07, 0.38))) : between(shot.room, shot.laptop, smooth(part(p, 0.56, 0.8))));
-      rise(first, [-0.2, -0.1], [0.13, 0.24], p);
+      const shot = shots(), arrive = hot ? part(p, -early, 0.03) : 1;
+      const near = { ...shot.rain, h: shot.rain.h * (hot ? lerp(1, 0.8, 1 - (1 - arrive) ** 2) : 1) };
+      look(p < 0.5 ? between(near, shot.room, smooth(part(p, hot ? 0.03 : 0.07, 0.38))) : between(shot.room, shot.laptop, smooth(part(p, 0.56, 0.8))));
+      rise(first, hot ? [-0.06, 0.05] : [-0.2, -0.1], [0.15, 0.25], p);
       rise(second, [0.24, 0.36], [0.57, 0.66], p);
       const flood = part(p, 0.58, 0.74), dark = part(p, 0.76, 0.83);
-      scene.style.opacity = 1 - dark;
-      scene.style.visibility = dark >= 1 ? "hidden" : "visible";
+      scene.style.opacity = hot ? smooth(part(p, -early * 0.92, -early * 0.3)) * (1 - dark) : 1 - dark;
+      time.style.opacity = p < 0 ? part(p, -0.05, 0) : "";
+      scene.style.visibility = dark >= 1 ? "hidden" : "";
       stage.classList.toggle("is-room", p > 0.3 && p < 0.57);
       stage.classList.toggle("is-reading", p > 0.78);
       const read = part(p, 0.81, 0.96) * (words.length + 1);
@@ -1423,13 +1437,15 @@ function about() {
         const next = lerp(q.x, -aim * q.depth * 1.6, ease(0.07, dt));
         if (Math.abs(next - q.x) > 0.01) { q.x = next; q.el.setAttribute("transform", `translate(${next.toFixed(2)} 0)`); }
       });
-      if (dark < 1) lens.draw(dt, now, { view, w, h, flood, top: box.top > 0 ? box.top : 0, lampOff: scene.classList.contains("is-dark") });
+      if (hot && p < 0) { if (lensOn) { lens.clear(); lensOn = false; } }
+      else if (dark < 1) lensOn = true, lens.draw(dt, now, { view, w, h, flood, top: box.top > 0 ? box.top : 0, lampOff: scene.classList.contains("is-dark") });
     };
     onScreen = run;
     return () => {
       onScreen = idle; background.about = false;
       stage.classList.remove("is-room", "is-reading");
-      scene.removeAttribute("style");
+      scene.removeAttribute("style"); stage.style.visibility = time.style.opacity = "";
+      section.dataset.land = land;
       [...first, ...second].forEach((el) => { el.style.transform = ""; });
       words.forEach((el) => { el.style.opacity = ""; });
       lens.clear();
