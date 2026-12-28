@@ -2098,8 +2098,12 @@ function semesters() {
       shift.style.transform = `translateY(${-Math.max(0, bottom + 10 - (stage.offsetHeight - panel.offsetHeight))}px)`;
     }
   }
-  function hidePanel(returnFocus) {
+  const current = Math.min(DONE + 1, FLOORS);
+  let closedByVisitor = false;
+  const showCurrent = () => { if (!open && !closedByVisitor) showFloor(current); };
+  function hidePanel(returnFocus, automatic = false) {
     if (!open) return;
+    closedByVisitor = !automatic;
     const was = floors[open - 1];
     open = 0;
     panel.classList.remove("is-open");
@@ -2156,17 +2160,22 @@ function semesters() {
   let ctx, drawn = 1;
   function buildScene() {
     ctx?.revert();
-    hidePanel();
+    hidePanel(false, true);
     drawFloors();
     const still = !motion || !tallEnough.matches;
     $$("#counter .reel").forEach((el) => { el.firstElementChild.style.transform = still ? `translateY(${(-100 * (el.dataset.steps - 1)) / el.dataset.steps}%)` : ""; });
-    if (still) { drawn = 1; return; }
+    if (still) { drawn = 1; if (tallEnough.matches) showCurrent(); return; }
     drawn = 0;
     ctx = gsap.context(() => {
       const H = stage.offsetHeight;
       const tl = gsap.timeline({ defaults: { ease: "none" }, scrollTrigger: {
         trigger: "#semesters", start: "top 35%", end: () => `top+=${H * 1.4} top`, scrub: 0.3,
-        onUpdate: (self) => { drawn = self.progress; if (!open) setLift(self.progress < 0.86 ? clamp(Math.floor(self.progress * 9.4), 1, FLOORS) : Math.min(DONE + 1, FLOORS)); }
+        onUpdate: (self) => {
+          drawn = self.progress;
+          if (drawn < 0.5) closedByVisitor = false;
+          if (drawn < 0.8) hidePanel(false, true);
+          else if (drawn > 0.95 && $("#contact").getBoundingClientRect().top > innerHeight * 0.75) showCurrent();
+          if (!open) setLift(self.progress < 0.86 ? clamp(Math.floor(self.progress * 9.4), 1, FLOORS) : Math.min(DONE + 1, FLOORS)); }
       } });
       floors.forEach((el, i) => {
         const at = i * 0.5;
@@ -2184,7 +2193,7 @@ function semesters() {
         tl.fromTo(r.firstElementChild, { yPercent: 0 }, { yPercent: (-100 * (steps - 1)) / steps, duration: 4.4, ease: "power2.out" }, 0.2);
       });
 
-      ScrollTrigger.create({ trigger: "#contact", start: "top 75%", onEnter: () => hidePanel() });
+      ScrollTrigger.create({ trigger: "#contact", start: "top 75%", onEnter: () => { hidePanel(false, true); closedByVisitor = false; }, onLeaveBack: showCurrent });
     });
   }
   buildScene();
